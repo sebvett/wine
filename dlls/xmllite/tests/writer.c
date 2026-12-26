@@ -1884,6 +1884,84 @@ static void test_WriteAttributeString(void)
     IXmlWriter_Release(writer);
 }
 
+static void test_WriteAttributeString_xmlns(void)
+{
+    static const struct
+    {
+        const WCHAR *prefix;
+        const WCHAR *uri;
+        struct
+        {
+            const WCHAR *prefix;
+            const WCHAR *local;
+            const WCHAR *uri;
+            const WCHAR *value;
+        } attributes[3];
+        const char *output;
+    }
+    tests[] =
+    {
+        /* Prefix is already defined by the element. */
+        { L"p", L"uri", {{ L"xmlns", L"p", NULL, L"uri" }}, "<p:e xmlns:p=\"uri\" />" },
+        { L"p", L"uri", {{ L"xmlns", L"p", L"", L"uri" }}, "<p:e xmlns:p=\"uri\" />" },
+        { L"p", L"uri", {{ NULL, L"p", L"http://www.w3.org/2000/xmlns/", L"uri" }}, "<p:e xmlns:p=\"uri\" />" },
+        { L"p", L"uri", {{ NULL, L"a", NULL, L"1" }, { L"xmlns", L"p", NULL, L"uri" }, { NULL, L"b", NULL, L"2" }},
+                "<p:e a=\"1\" xmlns:p=\"uri\" b=\"2\" />" },
+        /* Prefix is already defined by another attribute. */
+        { NULL, NULL, {{ L"p", L"a", L"uri", L"1" }, { L"xmlns", L"p", NULL, L"uri" }},
+                "<e p:a=\"1\" xmlns:p=\"uri\" />" },
+        { L"p", L"uri", {{ L"q", L"a", L"uri2", L"1" }, { L"xmlns", L"q", NULL, L"uri2" }, { L"xmlns", L"p", NULL, L"uri" }},
+                "<p:e q:a=\"1\" xmlns:q=\"uri2\" xmlns:p=\"uri\" />" },
+        /* Different prefix for the same namespace. */
+        { L"p", L"uri", {{ L"xmlns", L"q", NULL, L"uri" }}, "<p:e xmlns:q=\"uri\" xmlns:p=\"uri\" />" },
+        { L"", L"uri", {{ L"xmlns", L"p", NULL, L"uri" }}, "<e xmlns:p=\"uri\" xmlns=\"uri\" />" },
+        { NULL, L"uri", {{ L"xmlns", L"p", NULL, L"uri" }}, "<e xmlns:p=\"uri\" xmlns=\"uri\" />" },
+        { NULL, L"uri", {{ NULL, L"p", L"http://www.w3.org/2000/xmlns/", L"uri" }}, "<e xmlns:p=\"uri\" xmlns=\"uri\" />" },
+    };
+    unsigned int i, j;
+    IXmlWriter *writer;
+    IStream *stream;
+    HRESULT hr;
+
+    hr = CreateXmlWriter(&IID_IXmlWriter, (void **)&writer, NULL);
+    ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
+
+    writer_set_property(writer, XmlWriterProperty_OmitXmlDeclaration);
+
+    for (i = 0; i < ARRAY_SIZE(tests); ++i)
+    {
+        winetest_push_context("Test %u", i);
+
+        stream = writer_set_output(writer);
+
+        hr = IXmlWriter_WriteStartDocument(writer, XmlStandalone_Omit);
+        ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
+
+        hr = IXmlWriter_WriteStartElement(writer, tests[i].prefix, L"e", tests[i].uri);
+        ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
+
+        for (j = 0; j < ARRAY_SIZE(tests[i].attributes) && tests[i].attributes[j].local; ++j)
+        {
+            hr = IXmlWriter_WriteAttributeString(writer, tests[i].attributes[j].prefix, tests[i].attributes[j].local,
+                    tests[i].attributes[j].uri, tests[i].attributes[j].value);
+            ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
+        }
+
+        hr = IXmlWriter_WriteEndDocument(writer);
+        ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
+
+        hr = IXmlWriter_Flush(writer);
+        ok(hr == S_OK, "Unexpected hr %#lx.\n", hr);
+
+        CHECK_OUTPUT(stream, tests[i].output);
+        IStream_Release(stream);
+
+        winetest_pop_context();
+    }
+
+    IXmlWriter_Release(writer);
+}
+
 static void test_WriteFullEndElement(void)
 {
     IXmlWriter *writer;
@@ -3462,6 +3540,7 @@ START_TEST(writer)
     test_WriteRaw();
     test_indentation();
     test_WriteAttributeString();
+    test_WriteAttributeString_xmlns();
     test_WriteFullEndElement();
     test_WriteCharEntity();
     test_WriteChars();
